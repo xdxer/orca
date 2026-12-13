@@ -1,0 +1,21 @@
+{
+  "connector": "dingtalk",
+  "orcaVersion": "1.4.214",
+  "platform": "darwin",
+  "clientId": "ding****sna3",
+  "streamState": "connected",
+  "streamHistory": [
+    {
+      "at": 1797194818624,
+      "state": "connecting"
+    },
+    {
+      "at": 1797194819022,
+      "state": "connected"
+    }
+  ],
+  "apiErrors": [],
+  "ownerBound": true,
+  "memberCount": 0,
+  "cards": "available"
+}
