@@ -28,7 +28,6 @@ import { getProfileUserDataPath } from '../../../../orca-profiles/profile-storag
 import { ANTIGRAVITY_LOGIN_METHODS } from './antigravity-login-methods'
 import { agyGoogleSignInEnv } from '../../../../antigravity/antigravity-chat-credential'
 
-const releaseIdleAuthChats = () => chatBackend.releaseIdleAntigravityChats('auth settings')
 const chatLaunchEnv = (runtime: OrcaRuntimeService) => () =>
   resolveHostStructuredAgentLaunchEnvironment('antigravity', runtime.requireStore().getSettings())
 const apiKeyStatus = (runtime: OrcaRuntimeService) =>
@@ -150,7 +149,7 @@ async function applyApiKeyChange(
     runtime.requireStore().getSettings().antigravityChatAuth
   )
   if (changed && usesKey) {
-    await chatBackend.applyAntigravityKeyChatUpdate({ saved, before, after })
+    await chatBackend.applyAntigravityKeyChatUpdate(saved, before, after)
   }
   return after
 }
@@ -292,12 +291,7 @@ export const ANTIGRAVITY_ACCOUNT_METHODS = [
     ...notShared('accounts-admin'),
     params: AntigravityChatAuthConfigSchema,
     handler: (config, ctx) =>
-      chatAuth.applyAntigravityChatAuthConfig(
-        ctx.runtime.requireStore(),
-        config,
-        releaseIdleAuthChats,
-        chatBackend.noteBusyAntigravityChatsAuthChange
-      )
+      chatBackend.applyAntigravityChatAuth(ctx.runtime.requireStore(), config)
   }),
   defineMethod({
     name: 'accounts.antigravityChatApiKeyStatus',

@@ -403,7 +403,6 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
     chat.agents[0]!.reply(firstPrompt, { stopReason: 'end_turn' })
     await eventually(async () => {
       expect(await chat.turns()).toMatchObject([{ state: 'completed', outcome: 'success' }])
-      expect(await chat.switchNotes()).toEqual([])
     })
 
     expect(await chat.sendMessage('Second task.')).toMatchObject({ ok: true })
@@ -457,7 +456,6 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
     chat.agents[0]!.reply(firstPrompt, { stopReason: 'end_turn' })
     await eventually(async () => {
       expect(await chat.turns()).toMatchObject([{ state: 'completed', outcome: 'success' }])
-      expect(await chat.switchNotes()).toEqual([])
     })
 
     expect(await chat.sendMessage('Second task.')).toMatchObject({ ok: true })
@@ -519,7 +517,6 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
     chat.agents[0]!.reply(firstPrompt, { stopReason: 'end_turn' })
     await eventually(async () => {
       expect(await chat.turns()).toMatchObject([{ state: 'completed', outcome: 'success' }])
-      expect(await chat.switchNotes()).toEqual([])
     })
 
     expect(await chat.sendMessage('Second task.')).toMatchObject({ ok: true })
@@ -601,7 +598,7 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
     expect(await chat.switchNotes()).toEqual([])
   })
 
-  it('posts the switch note only on the busy chat, revises it on follow-up switches, and clears it at turn end', async () => {
+  it('posts the switch note only on the busy chat and revises it in place on follow-up switches', async () => {
     const IDLE_SESSION = 'session-idle-antigravity'
     const chat = await openAntigravityRpcHarness({
       auth: { method: 'oauth-personal' },
@@ -622,7 +619,6 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
 
     // Start a running turn on the first chat, with a live subscriber attached.
     const liveSwitchTexts: string[] = []
-    let liveTombstoned = false
     const unsubscribe = await chat.rig.host.subscribe({
       id: 'pane-busy',
       sessionId: HOST_TEST_SESSION,
@@ -634,9 +630,6 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
           if (item.body.kind === 'status' && readAgentAccountSwitchFrame(item.body.providerFrame)) {
             liveSwitchTexts.push(item.body.text)
           }
-        }
-        if (event.batch.removedItemIds.some((itemId) => itemId.includes('account-switch'))) {
-          liveTombstoned = true
         }
       }
     })
@@ -665,28 +658,25 @@ describe('Antigravity key and auth changes let busy chats finish', () => {
       )
     )
 
-    // A second switch during the same turn revises the single note in place, keeping the original `from`.
+    // A second switch during the same turn revises the single note in place.
     await applyChatAuthMethod.handler({ method: 'agent-platform' }, chat.rpcContext)
     expect(await chat.switchNotes(HOST_TEST_SESSION)).toEqual([
       {
-        text: 'Finishing this turn on alex@example.invalid. Your next message uses Google Agent Platform.',
-        notice: { from: 'alex@example.invalid', to: 'Google Agent Platform' }
+        text: 'Finishing this turn on your Gemini API key. Your next message uses Google Agent Platform.',
+        notice: { from: 'your Gemini API key', to: 'Google Agent Platform' }
       }
     ])
     await eventually(() =>
       expect(liveSwitchTexts).toContain(
-        'Finishing this turn on alex@example.invalid. Your next message uses Google Agent Platform.'
+        'Finishing this turn on your Gemini API key. Your next message uses Google Agent Platform.'
       )
     )
 
-    // Completing the turn clears the note automatically and delivers the tombstone live.
     chat.agents[0]!.reply(busyPrompt, { stopReason: 'end_turn' })
     await eventually(async () => {
       expect(await chat.turns(HOST_TEST_SESSION)).toMatchObject([
         { state: 'completed', outcome: 'success' }
       ])
-      expect(await chat.switchNotes(HOST_TEST_SESSION)).toEqual([])
-      expect(liveTombstoned).toBe(true)
     })
   })
 

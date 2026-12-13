@@ -10,9 +10,10 @@ import {
   isAntigravityHostAccountHome,
   readyAntigravityHostAcpVersion
 } from '../../../../antigravity/antigravity-host-acp'
+import * as chatAuth from '../../../../antigravity/antigravity-chat-auth-settings'
 import { isAntigravityAgyOrcaAccountHome } from '../../../../antigravity/antigravity-agy-orca-home'
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { noteBusyChatsAuthSwitch } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-saved-account-switch'
+import { noteRunningChatsSwitch } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-saved-account-switch'
 import {
   resolveHostStructuredAgentLaunchEnvironment,
   type LaunchEnvironmentSettings
@@ -247,96 +248,50 @@ export async function releaseIdleAntigravityChats(reason: string): Promise<void>
   )
 }
 
-function authMethodNoteLabel(
-  method: AntigravityChatAuthConfig['method'],
-  accountKey?: string | null
-): string {
-  switch (method) {
-    case 'oauth-personal': {
-      const email = accountKey ? AGY_HOST_SELECTION.email(accountKey) : null
-      return email ?? 'Google sign-in'
-    }
-    case 'oauth-business':
-      return 'Gemini Enterprise'
-    case 'gemini-api-key':
-      return 'your Gemini API key'
-    case 'agent-platform':
-      return 'Google Agent Platform'
-  }
+const AUTH_METHOD_LABELS: Record<AntigravityChatAuthConfig['method'], string> = {
+  'oauth-personal': 'Google sign-in',
+  'oauth-business': 'Gemini Enterprise',
+  'gemini-api-key': 'your Gemini API key',
+  'agent-platform': 'Google Agent Platform'
 }
 
-function authMethodIdentityKey(
-  method: AntigravityChatAuthConfig['method'],
-  accountKey?: string | null
-): string {
-  return method === 'oauth-personal' ? `${method}:${accountKey ?? ''}` : method
-}
+const authMethodLabel = (method: AntigravityChatAuthConfig['method'], key?: string | null) =>
+  (method === 'oauth-personal' && key && AGY_HOST_SELECTION.email(key)) ||
+  AUTH_METHOD_LABELS[method]
 
-/** Tells each busy Antigravity chat that its current turn finishes on its previous auth method. */
-export async function noteBusyAntigravityChatsAuthChange(change: {
-  previous: AntigravityChatAuthConfig | null
-  next: AntigravityChatAuthConfig
-}): Promise<void> {
+/** Applies Antigravity chat auth, releasing idle chats and noting busy ones. */
+export async function applyAntigravityChatAuth(
+  store: Parameters<typeof chatAuth.applyAntigravityChatAuthConfig>[0],
+  config: AntigravityChatAuthConfig
+): Promise<AntigravityChatAuthConfig> {
+  const prev = chatAuth.readAntigravityChatAuthConfig(store)?.method ?? 'oauth-personal'
+  const applied = await chatAuth.applyAntigravityChatAuthConfig(store, config, () =>
+    releaseIdleAntigravityChats('auth settings')
+  )
   const host = getStructuredAgentSessionHost()
-  if (!host) {
-    return
+  if (host && prev !== applied.method) {
+    const current = AGY_HOST_SELECTION.current()
+    await noteRunningChatsSwitch(host, 'antigravity', (id) => ({
+      from: authMethodLabel(prev, host.reads.childAccountKey(id) ?? current),
+      to: authMethodLabel(applied.method, current)
+    }))
   }
-  const prevMethod = change.previous?.method ?? 'oauth-personal'
-  const nextMethod = change.next.method
-  const toAccountKey = nextMethod === 'oauth-personal' ? (AGY_HOST_SELECTION.current() ?? '') : null
-  const toKey = authMethodIdentityKey(nextMethod, toAccountKey)
-  const toLabel = authMethodNoteLabel(nextMethod, toAccountKey)
-  await noteBusyChatsAuthSwitch(host, 'antigravity', (sessionId, origin) => {
-    if (origin) {
-      return origin.key === toKey
-        ? { kind: 'clear' }
-        : { kind: 'note', origin, notice: { from: origin.label, to: toLabel } }
-    }
-    const fromAccountKey =
-      prevMethod === 'oauth-personal'
-        ? (host.reads.childAccountKey(sessionId) ?? AGY_HOST_SELECTION.current() ?? '')
-        : null
-    const fromKey = authMethodIdentityKey(prevMethod, fromAccountKey)
-    const fromLabel = authMethodNoteLabel(prevMethod, fromAccountKey)
-    if (fromKey === toKey) {
-      return null
-    }
-    return {
-      kind: 'note',
-      origin: { key: fromKey, label: fromLabel },
-      notice: { from: fromLabel, to: toLabel }
-    }
-  })
+  return applied
 }
 
-/** Releases idle Antigravity chats and posts the in-chat note on busy ones after a Gemini API key change. */
-export async function applyAntigravityKeyChatUpdate(change: {
-  saved: boolean
-  before: AntigravityChatApiKeyStatus
+/** Releases idle Antigravity chats and posts the switch note on busy ones after a key change. */
+export async function applyAntigravityKeyChatUpdate(
+  saved: boolean,
+  before: AntigravityChatApiKeyStatus,
   after: AntigravityChatApiKeyStatus
-}): Promise<void> {
+): Promise<void> {
   await releaseIdleAntigravityChats('key')
-  const host = getStructuredAgentSessionHost()
-  if (!host) {
-    return
-  }
-  await noteBusyChatsAuthSwitch(host, 'antigravity', (_sessionId, origin) => {
-    if (origin && origin.key !== 'gemini-api-key:prior') {
-      const to =
-        change.saved || change.after.inEnvironment ? 'your Gemini API key' : 'no Gemini API key'
-      return { kind: 'note', origin, notice: { from: origin.label, to } }
-    }
-    const nextOrigin = origin ?? { key: 'gemini-api-key:prior', label: 'your Gemini API key' }
-    if (change.saved) {
-      const from =
-        !change.before.saved && change.before.inEnvironment
-          ? 'GEMINI_API_KEY from your environment'
-          : 'your previous Gemini API key'
-      return { kind: 'note', origin: nextOrigin, notice: { from, to: 'your new Gemini API key' } }
-    }
-    const to = change.after.inEnvironment
-      ? 'GEMINI_API_KEY from your environment'
-      : 'no Gemini API key'
-    return { kind: 'note', origin: nextOrigin, notice: { from: 'your Gemini API key', to } }
-  })
+  const env = 'GEMINI_API_KEY from your environment'
+  const from = saved
+    ? !before.saved && before.inEnvironment
+      ? env
+      : 'your previous Gemini API key'
+    : 'your Gemini API key'
+  const to = saved ? 'your new Gemini API key' : after.inEnvironment ? env : 'no Gemini API key'
+  await noteRunningChatsSwitch(getStructuredAgentSessionHost(), 'antigravity', () => ({ from, to }))
 }

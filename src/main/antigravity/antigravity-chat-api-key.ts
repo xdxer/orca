@@ -41,8 +41,7 @@ export async function readAntigravityChatApiKeyStatus(
 export async function storeAntigravityChatApiKey(apiKey: string): Promise<boolean> {
   const trimmed = apiKey.trim()
   await assertGoogleAcceptsKey(trimmed)
-  const previous = await readAntigravityChatApiKey()
-  if (previous === trimmed) {
+  if ((await readAntigravityChatApiKey()) === trimmed) {
     return false
   }
   await saveAntigravityChatApiKey(trimmed)
