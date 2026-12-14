@@ -14,3 +14,7 @@
 - 2026-12-14 04:41:18 | owner | richText | flowStatus=None | emotions=[] | 大家好，这条消息没有 @ 机器人，应当被忽略。
 - 2026-12-14 04:41:19 | owner | richText | flowStatus=None | emotions=['🥳Done'] | @Orca钉钉连接器测试  请用一句话说明钉钉群里怎样向你提问，并算一下 6*7。
 - 2026-12-14 04:41:20 | test robot (Orca钉钉连接器测试) | interactiveCard | flowStatus=3 | emotions=[] | 在钉钉群里 @我并直接说出你的问题即可，6 × 7 = 42。   --- Scout · Took 7s
+
+## DM after the review-fix commits (same robot, same profile)
+- 2026-12-14 14:08:24 | owner | richText | flowStatus=None | emotions=['🥳Done'] | 复测：修复提交后请回复 5+6 等于几。
+- 2026-12-14 14:08:25 | test robot (Orca钉钉连接器测试) | interactiveCard | flowStatus=3 | emotions=[] | 5 + 6 = 11。   --- Scout · Took 20s
